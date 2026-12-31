@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>La lapicera</title>
+<meta name="claude:search" content="Juego de una lapicera retráctil: se aprieta el botón de atrás, hace clic, sale o entra la punta y se puede escribir sobre una hoja blanca. Simulador de birome con sonido.">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:#000;overflow:hidden;font-family:system-ui,sans-serif;color:#ccc}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.barra{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:16px;padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px));background:#000}
+button{font:inherit;cursor:pointer;background:none;border:0;padding:0;color:inherit}
+#boton{width:min(62vw,300px)}
+#boton svg{width:100%;display:block}
+#pulsador,#punta{transition:transform .08s}
+button:focus-visible{outline:3px solid #1d3fbf;outline-offset:4px}
+#borrar{text-decoration:underline}
+#estado{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:0;right:0;text-align:center;pointer-events:none}
+#lapiz{position:fixed;left:0;top:0;width:200px;pointer-events:none;display:none;transform-origin:0 0}
+</style>
+</head>
+<body>
+<canvas id="hoja" aria-label="Hoja para escribir"></canvas>
+<div id="estado" role="status">Apretá el botón de la lapicera</div>
+<svg id="lapiz" viewBox="0 0 200 20" aria-hidden="true">
+  <path id="mina" d="M0 10h14" stroke="#1d3fbf" stroke-width="3" opacity="0"/>
+  <path d="M12 10 34 3v14z" fill="#999"/>
+  <rect x="34" y="2" width="150" height="16" rx="3" fill="#1d3fbf"/>
+  <rect x="184" y="5" width="14" height="10" rx="2" fill="#bbb"/>
+</svg>
+<div class="barra">
+  <button id="boton" aria-pressed="false" aria-label="Sacar o guardar la punta">
+    <svg viewBox="0 0 320 60">
+      <g id="punta"><path d="M28 30h24" stroke="#1d3fbf" stroke-width="4" stroke-linecap="round"/></g>
+      <path d="M40 30 82 16v28z" fill="#999"/>
+      <rect x="82" y="14" width="190" height="32" rx="5" fill="#1d3fbf"/>
+      <rect x="82" y="14" width="55" height="32" fill="#152d8a"/>
+      <path d="M262 10h-92v7h92" fill="#c9c9c9"/>
+      <g id="pulsador"><rect x="272" y="20" width="36" height="20" rx="4" fill="#bbb"/></g>
+    </svg>
+  </button>
+  <button id="borrar">Borrar hoja</button>
+</div>
+<script>
+const c=document.getElementById('hoja'),x=c.getContext('2d'),$=id=>document.getElementById(id);
+let afuera=false,dibujando=false,ultimo,audio;
+function ajustar(){
+  const copia=document.createElement('canvas');copia.width=c.width;copia.height=c.height;
+  if(c.width)copia.getContext('2d').drawImage(c,0,0);
+  const d=devicePixelRatio||1;
+  c.width=c.clientWidth*d;c.height=c.clientHeight*d;
+  if(copia.width)x.drawImage(copia,0,0);
+  x.setTransform(d,0,0,d,0,0);
+  x.lineCap=x.lineJoin='round';x.lineWidth=2.5;x.strokeStyle=x.fillStyle='#6f8cff';
+}
+addEventListener('resize',ajustar);ajustar();
+function golpe(t,f,v){
+  const n=audio.sampleRate*.03,b=audio.createBuffer(1,n,audio.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(n/8));
+  const s=audio.createBufferSource(),fl=audio.createBiquadFilter(),g=audio.createGain();
+  s.buffer=b;fl.type='bandpass';fl.frequency.value=f;fl.Q.value=2;g.gain.value=v;
+  s.connect(fl).connect(g).connect(audio.destination);s.start(audio.currentTime+t);
+}
+function clic(){
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();
+  golpe(0,afuera?3200:2200,1.6);golpe(.07,afuera?4500:3000,1);}catch(e){}
+}
+$('boton').onclick=()=>{
+  afuera=!afuera;clic();dibujando=false;
+  $('punta').style.transform=afuera?'translateX(-20px)':'';
+  $('pulsador').style.transform='translateX(-10px)';
+  setTimeout(()=>$('pulsador').style.transform=afuera?'translateX(-4px)':'',90);
+  $('mina').setAttribute('opacity',afuera?1:0);
+  $('boton').setAttribute('aria-pressed',afuera);
+  $('estado').textContent=afuera?'Punta afuera: escribí en la hoja':'Punta guardada';
+};
+function punto(e){const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
+function lapiz(e){
+  const l=$('lapiz');l.style.display='block';
+  l.style.transform=`translate(${e.clientX}px,${e.clientY}px) rotate(-50deg) translateY(-10px)`;
+}
+c.onpointerdown=e=>{
+  lapiz(e);if(!afuera){$('estado').textContent='No escribe: apretá el botón';return}
+  c.setPointerCapture(e.pointerId);dibujando=true;ultimo=punto(e);
+  x.beginPath();x.arc(...ultimo,1.25,0,7);x.fill();
+};
+c.onpointermove=e=>{
+  lapiz(e);if(!dibujando)return;
+  const p=punto(e);x.beginPath();x.moveTo(...ultimo);x.lineTo(...p);x.stroke();ultimo=p;
+};
+c.onpointerup=c.onpointercancel=e=>{dibujando=false;if(e.pointerType!=='mouse')$('lapiz').style.display='none'};
+c.onpointerleave=()=>$('lapiz').style.display='none';
+$('borrar').onclick=()=>x.clearRect(0,0,c.width,c.height);
+</script>
+</body>
+</html>
